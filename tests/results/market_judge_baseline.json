@@ -1,0 +1,6 @@
+{
+  "description": "Run market LLM-judge tests with backends + RUN_MARKET_JUDGE=1, then paste aggregate scores here for the course submission.",
+  "command": "RUN_MARKET_JUDGE=1 .venv/bin/pytest tests/test_market_judge.py -v --tb=short 2>&1 | tee tests/results/market_judge_last_run.txt",
+  "last_run": null,
+  "notes": "DeepEval prints metric scores per test; keep this file or the tee output as coursework evidence."
+}
