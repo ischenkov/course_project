@@ -1,84 +1,98 @@
-# Multi-agent systems — Research supervisor & Market Analyst
+# Мультиагентні системи — Research supervisor і Market Analyst
 
-This repository contains two orchestration paths:
+У репозиторії є **два** сценарії оркестрації:
 
-1. **Research supervisor** (`main.py`) — LangChain supervisor with HITL `save_report`, delegating to **ACP** subagents (planner / researcher / critic) and Langfuse tracing.
-2. **Market Analyst** (`market_main.py`) — **LangGraph** `StateGraph` with an **Evaluator–Optimizer** loop (**Analyst ↔ Critic**, up to five revision rounds) and **Command**-based routing from the critic, then a **Compiler** that emits `FinalReport` and writes the deliverable `.md` via the same disk helper as ReportMCP ([project_market_analyst.md](project_market_analyst.md)).
+1. **Research supervisor** (`main.py`) — супервізор LangChain із HITL `save_report`, делегування в підагентів **ACP** (planner / researcher / critic) і трасування Langfuse.
+2. **Market Analyst** (`market_main.py`) — **LangGraph** `StateGraph` із циклом **Evaluator–Optimizer** (**Analyst ↔ Critic**, до п’яти раундів доопрацювання), маршрутизація **Command** від критика, далі **Compiler**, який формує `FinalReport` і записує підсумковий **`.md`** тим самим дисковим хелпером, що й ReportMCP (детальний опис курсового: [project_market_analyst.md](project_market_analyst.md)).
 
-## Market Analyst architecture
+## Схема: Research supervisor
+
+```mermaid
+flowchart TB
+  subgraph sup [LangChain супервізор + HITL]
+    U([Користувач]) --> S[Супервізор]
+    S --> P[Planner MCP/ACP]
+    S --> R[Researcher MCP/ACP]
+    S --> C[Critic MCP/ACP]
+    S --> H[save_report — пауза на схвалення]
+    H --> OUT[Звіт у файл через ReportMCP]
+  end
+```
+
+## Схема: Market Analyst (LangGraph)
 
 ```mermaid
 flowchart LR
   subgraph graph [LangGraph StateGraph]
-    START([START]) --> Analyst[Analyst DraftReport]
-    Analyst --> Critic[Critic CriticFeedback]
-    Critic -->|Command goto analyst| Analyst
-    Critic -->|Command goto compiler| Compiler[Compiler FinalReport]
-    Compiler --> END([END])
+    START([ПОЧАТОК]) --> Analyst[Аналітик DraftReport]
+    Analyst --> Critic[Критик CriticFeedback]
+    Critic -->|Command → analyst| Analyst
+    Critic -->|Command → compiler| Compiler[Компілятор FinalReport]
+    Compiler --> END([КІНЕЦЬ])
   end
-  SearchMCP[SearchMCP tools]
-  KB[(FAISS index from data/)]
+  SearchMCP[SearchMCP]
+  KB[(FAISS з data/)]
   Analyst --> SearchMCP
   Analyst --> KB
   Critic --> SearchMCP
-  Compiler --> FS[write_report_to_disk]
+  Compiler --> FS[Запис .md на диск]
 ```
 
-- **Structured outputs:** `DraftReport`, `CriticFeedback`, `FinalReport` — see [market_schemas.py](market_schemas.py).
-- **Tracing:** each LLM sub-call receives LangChain `RunnableConfig` metadata `agent` (`analyst` / `critic` / `compiler`) and `analyst_critic_iteration` (draft pass index). Parent span `market_pipeline_turn` is created in [market_main.py](market_main.py).
-- **RAG corpus:** curated notes under [data/](data/) (current bundle: **crude oil prices / OPEC / benchmarks**). Run `python ingest.py` after adding or changing files.
+- **Структуровані відповіді:** `DraftReport`, `CriticFeedback`, `FinalReport` — див. [market_schemas.py](market_schemas.py).
+- **Трасування:** кожен підвиклик LLM отримує у `RunnableConfig` метадані `agent` (`analyst` / `critic` / `compiler`) та `analyst_critic_iteration` (номер проходу черновика). Батьківський спан `market_pipeline_turn` створюється в [market_main.py](market_main.py).
+- **Корпус RAG:** підготовлені тексти в [data/](data/) (зараз тематика **нафта / ціни / OPEC / бенчмарки**). Після змін у файлах запускай `ingest.py`.
 
-## Requirements
+## Вимоги
 
 - Python **3.11+**
-- `OPENAI_API_KEY` in `.env`
-- **Langfuse** (optional for supervisor prompt hosting; market prompts fall back to [tests/fixtures/prompts.json](tests/fixtures/prompts.json) if a prompt is missing in Langfuse)
+- `OPENAI_API_KEY` у `.env`
+- **Langfuse** (необов’язково для супервізора та хостингу промптів; для market-промптів є fallback на [tests/fixtures/prompts.json](tests/fixtures/prompts.json), якщо в Langfuse немає відповідного промпту)
 
-## Setup
+## Встановлення
 
 ```bash
 python3.12 -m venv .venv
 .venv/bin/pip install -r requirements.txt
-cp .env.example .env   # fill OPENAI_API_KEY and optionally LANGFUSE_*
+cp .env.example .env   # додай OPENAI_API_KEY і за потреби LANGFUSE_*
 ```
 
-### Langfuse prompts
+### Промпти в Langfuse
 
 ```bash
 .venv/bin/python scripts/seed_langfuse_prompts.py
 ```
 
-Seeds seven text prompts (`supervisor`, `planner`, `researcher`, `critic`, `market_analyst`, `market_critic`, `market_compiler`).
+Створює сім текстових промптів: `supervisor`, `planner`, `researcher`, `critic`, `market_analyst`, `market_critic`, `market_compiler`.
 
-### Knowledge index (RAG)
+### Індекс знань (RAG)
 
 ```bash
 .venv/bin/python ingest.py
 ```
 
-## Running the Market Analyst pipeline
+## Запуск пайплайну Market Analyst
 
-**Terminal 1 — SearchMCP** (DuckDuckGo + `knowledge_search` over the local index):
+**Термінал 1 — SearchMCP** (DuckDuckGo + `knowledge_search` по локальному індексу):
 
 ```bash
 .venv/bin/python mcp_servers/search_mcp.py
 ```
 
-**Terminal 2 — run the graph**
+**Термінал 2 — граф**
 
 ```bash
 .venv/bin/python market_main.py
-# or with explicit topic + scope words:
-.venv/bin/python market_main.py "European passenger EV market" policy charging competition 2025
-# optional focus list:
+# або явно тема + слова скоупу:
+.venv/bin/python market_main.py "Global crude oil prices" Brent supply OPEC 2026
+# опційно список фокусів:
 .venv/bin/python market_main.py "Global crude oil prices" --focus Brent,OPEC+,geopolitics
 ```
 
-Final markdown is written under `output/` (see `write_report_to_disk` in [tool_impl.py](tool_impl.py)). JSON state (draft, feedback, `final_report`, `saved_report_path`) is printed to stdout.
+Фінальний markdown зберігається в `output/` (див. `write_report_to_disk` у [tool_impl.py](tool_impl.py)). У stdout друкується JSON стану (чернетка, feedback, `final_report`, `saved_report_path`).
 
-## Running the original supervisor chat
+## Запуск оригінального чату супервізора
 
-In **three** extra terminals start ReportMCP and ACP, then:
+У **трьох** додаткових терміналах підніми ReportMCP і ACP, потім:
 
 ```bash
 .venv/bin/python mcp_servers/report_mcp.py
@@ -86,29 +100,26 @@ In **three** extra terminals start ReportMCP and ACP, then:
 .venv/bin/python main.py
 ```
 
-Or use `./run.sh` after those backends are up.
+Або `./run.sh`, коли ці бекенди вже запущені.
 
-## Tests
+## Тести
 
 ```bash
 .venv/bin/python -m pytest tests/ -q
 ```
 
-Use `python -m pytest` so the interpreter matches `.venv` (avoids picking up another global `pytest`).
+Краще саме `python -m pytest`, щоб використовувався інтерпретатор з `.venv` (інакше може підхопитися глобальний `pytest`).
 
-**Market LLM-as-a-Judge** (needs live SearchMCP, real OpenAI key, index built with `ingest.py`):
+**Market LLM-as-a-Judge** (потрібні живий SearchMCP, справжній ключ OpenAI, зібраний індекс після `ingest.py`):
 
 ```bash
 RUN_MARKET_JUDGE=1 .venv/bin/pytest tests/test_market_judge.py -v
 ```
 
-Document results under [tests/results/](tests/results/) (see [tests/results/market_judge_baseline.json](tests/results/market_judge_baseline.json)).
+**Golden e2e** (`tests/test_e2e.py`): за замовчуванням — **3** перші записи з `golden_dataset.json` (`E2E_MAX_EXAMPLES`). Усі **15** — змінна `E2E_FULL=1`. Еталонні метрики — [tests/results/e2e_baseline.json](tests/results/e2e_baseline.json); щоб оновити файл на повний набір (потрібні SearchMCP, ReportMCP, ACP і `OPENAI_API_KEY`):
 
-## Course submission checklist
+```bash
+.venv/bin/python scripts/regenerate_e2e_baseline.py
+```
 
-| Artifact | Where |
-|----------|--------|
-| Source code | This repo |
-| Demo (video/GIF) | Record `market_main.py` run; link or file noted in [screenshots/DELIVERABLES.md](screenshots/DELIVERABLES.md) |
-| Langfuse screenshots | Same folder + README reference |
-| Test results | `pytest` log + `tests/results/market_judge_*.json` / tee output |
+або `E2E_FULL=1 REGEN_E2E_BASELINE=1 .venv/bin/pytest tests/test_e2e.py -q`.

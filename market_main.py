@@ -114,8 +114,8 @@ def main() -> None:
         )
 
     default_scope = (
-        "Policy, charging infrastructure, and competitive dynamics for 2024–2026; "
-        "EU-focused; concise executive view."
+        "Drivers of benchmark crude prices (Brent/WTI), OPEC+ supply, and geopolitical risk; "
+        "concise executive view with cited sources."
     )
     parser = argparse.ArgumentParser(description="Run Market Analyst LangGraph pipeline")
     parser.add_argument(
@@ -126,20 +126,24 @@ def main() -> None:
     parser.add_argument(
         "--focus",
         type=str,
-        default="policy,charging,competition",
+        default="Brent,OPEC+,geopolitics",
         help="Comma-separated focus areas",
     )
     args = parser.parse_args()
     parts = list(args.parts or [])
-    topic = parts[0] if parts else "European passenger EV market"
+    topic = parts[0] if parts else "Global crude oil prices"
     scope = " ".join(parts[1:]).strip() if len(parts) > 1 else default_scope
     focus = [x.strip() for x in str(args.focus).split(",") if x.strip()]
 
     _print_startup()
+    print("Запуск графа (без додаткових запитань у терміналі — тема з аргументів або дефолти).")
+    print(f"  topic: {topic}\n  scope: {scope[:200]}{'…' if len(scope) > 200 else ''}\n  focus: {', '.join(focus)}")
+    print("Це може зайняти кілька хвилин: Analyst → Critic (можливі повтори) → Compiler. Очікуй JSON у кінці.\n")
+    sys.stdout.flush()
     sid = str(uuid.uuid4())
     asyncio.run(
         _run(
-            args.topic,
+            topic,
             scope,
             focus,
             session_id=sid,

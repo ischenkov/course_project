@@ -3,7 +3,9 @@
 from __future__ import annotations
 
 import json
+import os
 import re
+import sys
 import uuid
 from typing import Any, Literal, Optional, TypedDict
 
@@ -24,6 +26,14 @@ from tool_impl import write_report_to_disk
 
 # One initial draft plus up to five revision rounds after NEEDS_REVISION (course spec).
 MAX_ANALYST_PASSES = 6
+
+
+def _pipeline_progress(msg: str) -> None:
+    """Short CLI/demo lines on stderr; disable with MARKET_PIPELINE_PROGRESS=0."""
+    if os.environ.get("MARKET_PIPELINE_PROGRESS", "1").strip() == "0":
+        return
+    sys.stderr.write(msg + "\n")
+    sys.stderr.flush()
 
 
 class MarketAnalystState(TypedDict, total=False):
@@ -144,6 +154,9 @@ def build_market_analyst_graph(settings: Settings):
         if state.get("error"):
             return {}
         next_pass = state.get("analyst_pass", 0) + 1
+        _pipeline_progress(
+            f"[market] Analyst: черновик (прохід {next_pass}/{MAX_ANALYST_PASSES}, LLM + інструменти)…"
+        )
         try:
             tools = await mcp_tools_to_langchain(settings.search_mcp_url)
         except Exception as e:
@@ -190,6 +203,7 @@ def build_market_analyst_graph(settings: Settings):
                 fact_check_results=[],
                 score=0.0,
             )
+            _pipeline_progress("[market] Critic: немає чернетки → compiler")
             return Command(
                 update={
                     "feedback": fb.model_dump(mode="json"),
@@ -197,6 +211,7 @@ def build_market_analyst_graph(settings: Settings):
                 },
                 goto="compiler",
             )
+        _pipeline_progress(f"[market] Critic: перевірка чернетки (analyst_pass={ap})…")
         try:
             tools = await mcp_tools_to_langchain(settings.search_mcp_url)
         except Exception as e:
@@ -207,6 +222,7 @@ def build_market_analyst_graph(settings: Settings):
                 fact_check_results=[],
                 score=3.0,
             )
+            _pipeline_progress("[market] Critic: інструменти недоступні → compiler")
             return Command(update={"feedback": fb.model_dump(mode="json")}, goto="compiler")
 
         graph = create_agent(
@@ -240,9 +256,12 @@ def build_market_analyst_graph(settings: Settings):
             fb = structured
         fb_dict = strip_surrogates_deep(fb.model_dump(mode="json"))
         if fb.verdict == "APPROVED":
+            _pipeline_progress("[market] Critic: APPROVED → compiler")
             return Command(update={"feedback": fb_dict, "revision_forced": False}, goto="compiler")
         if fb.verdict == "NEEDS_REVISION" and ap < MAX_ANALYST_PASSES:
+            _pipeline_progress("[market] Critic: NEEDS_REVISION → analyst (наступний черновик)")
             return Command(update={"feedback": fb_dict}, goto="analyst")
+        _pipeline_progress("[market] Critic: NEEDS_REVISION, ліміт проходів → compiler")
         return Command(
             update={"feedback": fb_dict, "revision_forced": True},
             goto="compiler",
@@ -253,6 +272,7 @@ def build_market_analyst_graph(settings: Settings):
     ) -> dict[str, Any]:
         if state.get("error"):
             return {}
+        _pipeline_progress("[market] Compiler: FinalReport + запис .md…")
         compiler_llm = ChatOpenAI(
             model=settings.model_name,
             temperature=0.2,
@@ -279,6 +299,7 @@ def build_market_analyst_graph(settings: Settings):
         md = final_report_to_markdown(state["topic"], fr)
         fname = f"{_topic_slug(state['topic'])}.md"
         disk_msg = write_report_to_disk(fname, md, settings)
+        _pipeline_progress(f"[market] Готово: {disk_msg}")
         return {
             "final_report": strip_surrogates_deep(fr.model_dump(mode="json")),
             "saved_report_path": disk_msg,

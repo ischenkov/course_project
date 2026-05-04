@@ -57,7 +57,11 @@ class Settings(BaseSettings):
     output_dir: str = "output"
     max_iterations: int = 10
     agent_recursion_limit: int = 100
-    subagent_recursion_limit: int = 60
+    # Inner LangGraph for analyst/critic (tool loops + structured output); 60 is often too low.
+    subagent_recursion_limit: int = Field(
+        default=120,
+        validation_alias=AliasChoices("SUBAGENT_RECURSION_LIMIT", "subagent_recursion_limit"),
+    )
 
 
 # Stable project root for diagnostics (e.g. missing .env).

@@ -223,11 +223,9 @@ async def run_supervisor_auto_approve(user_input: str) -> str:
         async for chunk in stream_iter:
             if not isinstance(chunk, dict):
                 continue
-            intrs = _extract_interrupt_list(chunk)
-            if intrs:
-                payload = Command(resume={"decisions": [{"type": "approve"}]})
-                got_interrupt = True
-                break
+            # Process node messages *before* reacting to HITL interrupt: the same chunk
+            # often contains both save_report tool_calls and __interrupt__; breaking early
+            # used to drop save_report content and leave only the post-approve confirmation text.
             inner = _stream_updates_payload(chunk)
             for _node, node_output in inner.items():
                 if str(_node).startswith("__"):
@@ -238,7 +236,6 @@ async def run_supervisor_auto_approve(user_input: str) -> str:
                     if isinstance(msg, AIMessage) and (msg.content or "").strip():
                         if not (msg.tool_calls or []):
                             last_text = str(msg.content).strip()
-                    # Capture the report content from save_report tool call args
                     if isinstance(msg, AIMessage):
                         for tc in msg.tool_calls or []:
                             name = tc.get("name") if isinstance(tc, dict) else getattr(tc, "name", "")
@@ -247,6 +244,11 @@ async def run_supervisor_auto_approve(user_input: str) -> str:
                                 content = args.get("content", "")
                                 if content:
                                     save_report_content = content
+            intrs = _extract_interrupt_list(chunk)
+            if intrs:
+                payload = Command(resume={"decisions": [{"type": "approve"}]})
+                got_interrupt = True
+                break
         if not got_interrupt:
             break
     return save_report_content or last_text
